@@ -1,0 +1,43 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.mixia</groupId><artifactId>mixia-deps</artifactId><version>1</version>
+  <repositories>
+    <repository><id>google</id><url>https://dl.google.com/dl/android/maven2/</url></repository>
+    <repository><id>central</id><url>https://repo.maven.apache.org/maven2</url></repository>
+  </repositories>
+  <dependencyManagement><dependencies>
+    <dependency><groupId>androidx.compose</groupId><artifactId>compose-bom</artifactId><version>2024.12.01</version><type>pom</type><scope>import</scope></dependency>
+  
+    <dependency><groupId>androidx.lifecycle</groupId><artifactId>lifecycle-runtime-ktx</artifactId><version>2.8.7</version></dependency>
+    <dependency><groupId>androidx.lifecycle</groupId><artifactId>lifecycle-runtime</artifactId><version>2.8.7</version></dependency>
+    <dependency><groupId>androidx.lifecycle</groupId><artifactId>lifecycle-common</artifactId><version>2.8.7</version></dependency>
+    <dependency><groupId>androidx.lifecycle</groupId><artifactId>lifecycle-viewmodel</artifactId><version>2.8.7</version></dependency>
+    <dependency><groupId>androidx.lifecycle</groupId><artifactId>lifecycle-viewmodel-ktx</artifactId><version>2.8.7</version></dependency>
+    <dependency><groupId>androidx.lifecycle</groupId><artifactId>lifecycle-viewmodel-savedstate</artifactId><version>2.8.7</version></dependency>
+    <dependency><groupId>androidx.lifecycle</groupId><artifactId>lifecycle-runtime-compose</artifactId><version>2.8.7</version></dependency>
+    <dependency><groupId>androidx.lifecycle</groupId><artifactId>lifecycle-runtime-compose-android</artifactId><version>2.8.7</version></dependency>
+    <dependency><groupId>androidx.activity</groupId><artifactId>activity</artifactId><version>1.9.3</version></dependency>
+    <dependency><groupId>androidx.activity</groupId><artifactId>activity-ktx</artifactId><version>1.9.3</version></dependency>
+    <dependency><groupId>androidx.core</groupId><artifactId>core</artifactId><version>1.15.0</version></dependency>
+    <dependency><groupId>androidx.core</groupId><artifactId>core-ktx</artifactId><version>1.15.0</version></dependency>
+    <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId><version>2.0.21</version></dependency>
+    <dependency><groupId>org.jetbrains.kotlinx</groupId><artifactId>kotlinx-coroutines-android</artifactId><version>1.8.1</version></dependency>
+    <dependency><groupId>org.jetbrains.kotlinx</groupId><artifactId>kotlinx-coroutines-core</artifactId><version>1.8.1</version></dependency>
+    <dependency><groupId>androidx.arch.core</groupId><artifactId>core-common</artifactId><version>2.2.0</version></dependency>
+</dependencies></dependencyManagement>
+  <dependencies>
+    <dependency><groupId>androidx.core</groupId><artifactId>core-ktx</artifactId><version>1.15.0</version><type>aar</type></dependency>
+    <dependency><groupId>androidx.activity</groupId><artifactId>activity-compose</artifactId><version>1.9.3</version><type>aar</type></dependency>
+    <dependency><groupId>androidx.compose.ui</groupId><artifactId>ui</artifactId><version>1.7.6</version><type>aar</type></dependency>
+    <dependency><groupId>androidx.compose.ui</groupId><artifactId>ui-graphics</artifactId><version>1.7.6</version><type>aar</type></dependency>
+    <dependency><groupId>androidx.compose.material3</groupId><artifactId>material3</artifactId><version>1.3.1</version><type>aar</type></dependency>
+    <dependency><groupId>androidx.compose.material</groupId><artifactId>material-icons-extended</artifactId><version>1.7.6</version><type>aar</type></dependency>
+    <dependency><groupId>androidx.biometric</groupId><artifactId>biometric</artifactId><version>1.1.0</version><type>aar</type></dependency>
+    <dependency><groupId>androidx.lifecycle</groupId><artifactId>lifecycle-runtime-compose</artifactId><version>2.8.7</version><type>aar</type></dependency>
+    <dependency><groupId>com.squareup.okhttp3</groupId><artifactId>okhttp</artifactId><version>4.12.0</version></dependency>
+    <dependency><groupId>com.journeyapps</groupId><artifactId>zxing-android-embedded</artifactId><version>4.3.0</version><type>aar</type></dependency>
+    <dependency><groupId>junit</groupId><artifactId>junit</artifactId><version>4.13.2</version></dependency>
+    <dependency><groupId>org.json</groupId><artifactId>json</artifactId><version>20240303</version></dependency>
+    <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-compose-compiler-plugin-embeddable</artifactId><version>2.0.21</version></dependency>
+  </dependencies>
+</project>

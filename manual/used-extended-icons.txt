@@ -1,0 +1,50 @@
+# build.sh 会校验源码用到的图标是否都被覆盖，漏了直接构建失败。
+# material-icons-extended 中实际用到的图标（core 包里没有的）。
+# 新增 extended 图标时把 filled/Name 或 outlined/Name 加到这里，
+# 构建时只把这些图标类打进 dex，其余数千个图标不打包（体积瘦身）。
+filled/Backup
+filled/ChevronRight
+filled/CloudSync
+filled/ContentCopy
+filled/ContentPaste
+filled/DragHandle
+filled/ExpandMore
+filled/ExpandLess
+filled/FileDownload
+filled/FileUpload
+filled/Fingerprint
+filled/History
+filled/Key
+filled/Keyboard
+filled/Label
+filled/LabelOff
+filled/Link
+filled/LockOpen
+filled/Notes
+filled/OpenInBrowser
+filled/Palette
+filled/Password
+filled/QrCodeScanner
+filled/Restore
+filled/Schedule
+filled/Security
+filled/Shield
+filled/TextFields
+filled/Timer
+filled/VerifiedUser
+filled/Visibility
+filled/VisibilityOff
+filled/VpnKey
+outlined/StarBorder
+outlined/Timer
+outlined/VerifiedUser
+outlined/VpnKey
+filled/Screenshot
+filled/Vibration
+filled/PrivacyTip
+filled/Undo
+filled/CallMerge
+filled/Archive
+filled/Unarchive
+filled/Tune
+filled/Lightbulb

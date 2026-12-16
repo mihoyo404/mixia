@@ -1,0 +1,32 @@
+.gradle/
+build/
+app/build/
+local.properties
+manual/deps/
+manual/deps-v010-backup/
+manual/build/
+
+# 签名与发布产物：永不入库
+*.keystore
+*.jks
+*.idsig
+*.apk
+*.aab
+keystore.properties
+
+# 保险箱与备份数据：永不入库
+*.mbx
+*.mbx.bak
+vault*
+*backup*.csv
+*.csv
+
+# 本地交接/反馈文档
+HANDOVER.md
+FEEDBACK-*.md
+AUDIT-*.md
+
+# Muse GitHub 同步记录与临时文件
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*
+.DS_Store

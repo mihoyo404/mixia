@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 过期提醒/剪贴板清理精确闹钟：安卓12+ 需用户在系统设置中授权，
+         未授权时自动降级为窗口闹钟并在设置里提示 -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- 剪贴板定时清理：申请电池优化白名单，避免后台闹钟被系统拖延 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <application
+        android:name=".data.MixiaApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_mixia"
+        android:label="密匣"
+        android:roundIcon="@mipmap/ic_mixia_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Mixia">
+
+        <!-- configChanges：旋转/深浅色/字体缩放/密度变化不重建 Activity，
+             编辑中与设置页未保存内容不丢失（Compose 按新配置重组） -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|fontScale|density"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 扫码页用自有子类：与主界面一致应用 FLAG_SECURE 截图保护 -->
+        <activity
+            android:name=".SecureCaptureActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/zxing_CaptureTheme" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.mixia.app.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <receiver
+            android:name=".data.ExpiryReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".data.LockReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".data.LockDismissReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".data.ClipboardClearReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".data.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

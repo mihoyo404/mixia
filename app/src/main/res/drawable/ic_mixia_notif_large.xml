@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  密匣通知栏大图标（专用图，与桌面图标分开）：
+  真机反馈通知右侧整块蓝、蓝块太多。蓝底内缩成圆角块（92/108，
+  四周透明），白匣放大到 66.4/108，蓝只剩一圈边，不再整块蓝。
+  桌面图标保持 v1.1.1 原比例不动。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M30,8 h48 a22,22 0 0 1 22,22 v48 a22,22 0 0 1 -22,22 h-48 a22,22 0 0 1 -22,-22 v-48 a22,22 0 0 1 22,-22 z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="8" android:startY="8"
+                android:endX="100" android:endY="100"
+                android:startColor="#3D8BFF"
+                android:endColor="#1E63D8"
+                android:type="linear" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M40,20.7 h28 a19.2,19.2 0 0 1 19.2,19.2 v28 a19.2,19.2 0 0 1 -19.2,19.2 h-28 a19.2,19.2 0 0 1 -19.2,-19.2 v-28 a19.2,19.2 0 0 1 19.2,-19.2 z
+                          M20.8,36.1 h66.4 v5.8 h-66.4 z
+                          M49.5,62.3 h9 l2.3,14.1 h-13.6 z"/>
+    <path android:fillColor="#2F7CF6"
+        android:pathData="M54,51.4 m-8.3,0 a8.3,8.3 0 1,0 16.6,0 a8.3,8.3 0 1,0 -16.6,0 z"/>
+</vector>

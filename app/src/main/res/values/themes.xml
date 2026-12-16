@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 冷启动窗口底色跟随系统深浅色：浅色用默认浅底、深色见 values-night，
+         不再写死黑色导致浅色模式冷启动黑闪（自定义背景在首帧后接管） -->
+    <style name="Theme.Mixia" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#F4F4F6</item>
+        <item name="android:statusBarColor">#F4F4F6</item>
+        <item name="android:navigationBarColor">#F4F4F6</item>
+    </style>
+</resources>
