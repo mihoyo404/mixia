@@ -8,7 +8,7 @@
 
 所以密匣没有账号，没有服务器，也没有安全键盘和自动填充。打开，解锁，搜到那条，点一下复制，去别的应用里粘贴。完事。填个密码而已，不值得我再装一堆东西。
 
-目前版本 v1.0.1，包名 `com.mixia.app`，64 位和 32 位都能装。
+目前版本 v1.0.1，包名 `com.mixia.app`。
 
 ## 它能干什么
 
@@ -38,7 +38,7 @@
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-仓库里没放二进制文件，`gradle/wrapper/gradle-wrapper.jar` 不在里面，第一次用 Gradle 构建前先跑一下 `gradle wrapper` 生成。打出来的是 64 位加 32 位的通用包。
+仓库里没放二进制文件，`gradle/wrapper/gradle-wrapper.jar` 不在里面，第一次用 Gradle 构建前先跑一下 `gradle wrapper` 生成。
 
 没有 Gradle 的环境也能编，`manual/` 里有一套手工构建脚本，先拉依赖再跑 `build.sh`，用 `ABI` 选架构：
 
