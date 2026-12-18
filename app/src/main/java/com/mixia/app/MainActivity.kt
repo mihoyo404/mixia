@@ -233,6 +233,11 @@ class MainActivity : FragmentActivity() {
         if (Session.unlocked) {
             Session.noteBackground()
             VaultStore.flushPendingSave()
+            // Activity 被销毁但进程还活着（隐藏最近任务滑动切换）：
+            // 同样按切后台排截止闹钟，到点真锁定撤通知；
+            // 配置变化重建不排，避免重建窗口误锁
+            if (!isChangingConfigurations)
+                AutoLockGuard.schedule(applicationContext)
         }
         super.onDestroy()
     }
@@ -274,6 +279,12 @@ class MainActivity : FragmentActivity() {
             Session.backgroundedAtElapsed = 0
         }
         if (wasBackgrounded) clearExternalJumpMark()
+        // 回前台：后台截止闹钟作废，改排前台看门狗并重发通知
+        // 对齐新的超时；已超时锁定的上面已撤通知+撤闹钟
+        if (Session.unlocked) {
+            LockNotification.show(this)
+            AutoLockGuard.schedule(this)
+        }
     }
 
     override fun onResume() {
@@ -317,6 +328,15 @@ class MainActivity : FragmentActivity() {
                 Session.externalJumpActiveAt =
                     android.os.SystemClock.elapsedRealtime()
             }
+        }
+        if (!isChangingConfigurations && Session.unlocked) {
+            // 切后台就排截止闹钟（档位/外部跳转豁免取晚者）：
+            // 到点在后台真锁定撤通知，不等回前台判定；重发
+            // 通知让超时与截止对齐，进程被杀系统也会自动撤。
+            // 立即档下面同步锁定，lock() 会撤掉刚排的闹钟；
+            // 回调丢失时闹钟到点兜底锁定。
+            AutoLockGuard.schedule(this)
+            LockNotification.show(this)
         }
         if (!immediateExempt() && !isChangingConfigurations &&
             autoLockSeconds == AutoLockPolicy.IMMEDIATE && Session.unlocked
@@ -846,7 +866,9 @@ fun MixiaAppRoot(activity: MainActivity) {
         // 解锁期间常驻锁定通知，锁定后自动消失；无权限时申请一次
         val notifPermLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted && Session.unlocked) LockNotification.show(ctx)
+            if (granted && Session.unlocked) {
+                LockNotification.show(ctx); AutoLockGuard.schedule(ctx)
+            }
         }
         LaunchedEffect(screen) {
             if (screen == "main") {
@@ -855,6 +877,8 @@ fun MixiaAppRoot(activity: MainActivity) {
                     notifPermLauncher.launch(
                         android.Manifest.permission.POST_NOTIFICATIONS)
                 } else LockNotification.show(ctx)
+                // 解锁进主界面：排前台看门狗续通知超时
+                AutoLockGuard.schedule(ctx)
             } else LockNotification.cancel(ctx)
         }
         // 主文件损坏已从 .bak 恢复时提示
@@ -1820,7 +1844,7 @@ fun MainScreen(activity: MainActivity, background: Color,
                 "可在系统设置中开启")
         } else {
             ReminderScheduler.resync(ctx, data.records)
-            LockNotification.show(ctx)
+            LockNotification.show(ctx); AutoLockGuard.schedule(ctx)
         }
     }
     LaunchedEffect(Unit) {
@@ -8815,7 +8839,9 @@ fun SecuritySettingsPage(activity: MainActivity, data: VaultData,
     val notifPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()) { granted ->
         // 在设置里开启并刚授予权限：立刻显示，不用等下次解锁
-        if (granted && ctx.lockNotificationEnabled) LockNotification.show(ctx)
+        if (granted && ctx.lockNotificationEnabled) {
+            LockNotification.show(ctx); AutoLockGuard.schedule(ctx)
+        }
     }
     // 关闭历史且已有历史时，保存前询问是否一并清空
     var askClearHistory by remember { mutableStateOf(false) }
@@ -8850,6 +8876,10 @@ fun SecuritySettingsPage(activity: MainActivity, data: VaultData,
                 else notifPermLauncher.launch(
                     android.Manifest.permission.POST_NOTIFICATIONS)
             } else LockNotification.cancel(ctx)
+            // 改了自动锁档位/通知开关：看门狗间隔与通知超时
+            // 按新设置重排对齐（关通知则撤看门狗，后台截止
+            // 闹钟切后台时照排，锁定不依赖通知开关）
+            AutoLockGuard.schedule(ctx)
             if (clearHistory) {
                 data.clearAllHistory()
                 VaultStore.requestTracePurge()

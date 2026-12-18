@@ -2041,6 +2041,116 @@ object AutoLockPolicy {
 
     fun shouldLockAfterForegroundIdle(seconds: Int, idleMs: Long): Boolean =
         idleMs > foregroundIdleLimitMs(seconds)
+
+    // ---------- 后台到点真锁定 + 锁定通知状态一致（v1.0.1） ----------
+    // 旧实现只在回前台时判定超时：切后台超过档位后、回来之前，
+    // 内存会话其实还没锁，通知栏一直挂着「保险箱已解锁」，
+    // 进程被系统杀掉后通知还残留（用户实测）。现在切后台就按
+    // 截止时刻排闹钟，到点在后台真正锁定并撤通知；通知本身
+    // 带 setTimeoutAfter 与截止对齐，进程死了系统也会自动撤。
+
+    /** 看门狗复查间隔：永不档/前台无截止时刻时靠它续通知超时 */
+    const val WATCHDOG_MS = 600_000L // 10 分钟
+
+    /** 通知超时比下一次复查多留的余量：闹钟被 Doze 配额拖延时
+     *  通知不先消失；进程被杀时残留最多多这 5 分钟 */
+    const val NOTIFICATION_TIMEOUT_BUFFER_MS = 300_000L
+
+    /** 后台截止后通知超时余量：到点闹钟锁定会主动撤通知，
+     *  超时只是进程被杀的兜底，留 30 秒防闹钟微延迟先撤 */
+    const val DEADLINE_TIMEOUT_BUFFER_MS = 30_000L
+
+    /**
+     * 切后台后的自动锁截止时刻（单调时钟 elapsedRealtime 口径）。
+     * 返回 null = 没有截止（永不档，或根本没切后台）。
+     * 立即档无外部跳转：切后台即截止（onStop 已同步锁，这里是
+     * 回调丢失时的闹钟兜底）；有外部跳转：豁免窗口结束才截止。
+     * 定时档：档位截止与外部跳转豁免截止取较晚者——豁免至少
+     * 2 分钟，30 秒/1 分钟档去浏览器填密码不会被闹钟提前锁。
+     */
+    fun backgroundDeadlineElapsed(seconds: Int,
+                                  backgroundedAtElapsed: Long,
+                                  externalJumpActiveAtElapsed: Long): Long? {
+        if (backgroundedAtElapsed == 0L) return null
+        if (seconds == NEVER) return null
+        val tierDeadline = if (seconds == IMMEDIATE) backgroundedAtElapsed
+            else backgroundedAtElapsed + seconds * 1000L
+        if (externalJumpActiveAtElapsed == 0L) return tierDeadline
+        val exemptDeadline = externalJumpActiveAtElapsed +
+            externalJumpExemptMs(seconds)
+        return maxOf(tierDeadline, exemptDeadline)
+    }
+
+    /**
+     * 后台闹钟触发时是否真的该锁。迟到闹钟绝不能锁正在用的
+     * 前台会话：已回前台（backgroundedAt 清零或 foreground）
+     * 一律不锁；配置变化重建窗口（skipLockCheck）不锁；
+     * 永不档不锁；未到截止（档位被改长/闹钟是旧的）不锁，
+     * 由调用方按新截止重排。
+     */
+    fun shouldLockAtAlarm(seconds: Int, nowElapsed: Long,
+                          backgroundedAtElapsed: Long,
+                          externalJumpActiveAtElapsed: Long,
+                          foreground: Boolean,
+                          skipLockCheck: Boolean): Boolean {
+        if (foreground || skipLockCheck) return false
+        val deadline = backgroundDeadlineElapsed(
+            seconds, backgroundedAtElapsed, externalJumpActiveAtElapsed)
+            ?: return false
+        return nowElapsed >= deadline
+    }
+
+    /**
+     * 下一次闹钟复查的延迟（毫秒），null = 不用排闹钟。
+     * 后台有截止：到截止时刻（已过期则 0，立刻触发锁定）。
+     * 后台永不档 / 前台：只为续锁定通知的超时排看门狗，
+     * 通知不会显示时（开关关/无权限/渠道关）不排，省电；
+     * 前台间隔取闲置上限与看门狗较小者，闲置锁到点前先复查
+     * 一次（用户在用就续通知，用户没动则闲置锁撤通知）。
+     */
+    fun nextCheckDelayMs(seconds: Int, nowElapsed: Long,
+                         backgroundedAtElapsed: Long,
+                         externalJumpActiveAtElapsed: Long,
+                         lastInteractionElapsed: Long,
+                         notificationWouldShow: Boolean): Long? {
+        val deadline = backgroundDeadlineElapsed(
+            seconds, backgroundedAtElapsed, externalJumpActiveAtElapsed)
+        if (deadline != null) return (deadline - nowElapsed).coerceAtLeast(0)
+        if (!notificationWouldShow) return null
+        if (backgroundedAtElapsed != 0L) return WATCHDOG_MS // 永不档后台
+        // 前台（含 paused 中间态）：按闲置剩余与看门狗取小，
+        // 下限 5 秒防闲置已超限时闹钟连环触发（UI 闲置检查
+        // 5 秒一轮会先锁，闹钟只是备份）
+        val idleLimit = foregroundIdleLimitMs(seconds)
+        if (idleLimit == Long.MAX_VALUE) return WATCHDOG_MS
+        val idleRemaining = lastInteractionElapsed + idleLimit - nowElapsed
+        return idleRemaining.coerceIn(5_000L, WATCHDOG_MS)
+    }
+
+    /**
+     * 锁定通知的 setTimeoutAfter（毫秒）：系统到时自动撤通知，
+     * 哪怕进程已被杀。后台有截止时与截止对齐（+30 秒余量）；
+     * 其余情况（前台/永不档）覆盖到下一次看门狗复查 +5 分钟，
+     * 复查时仍解锁就重发续期、已锁/进程重启就撤，通知永远
+     * 不会无限残留。划掉重发时按当前状态重新算，不会重发后
+     * 又无限挂着。
+     */
+    fun notificationTimeoutMs(seconds: Int, nowElapsed: Long,
+                              backgroundedAtElapsed: Long,
+                              externalJumpActiveAtElapsed: Long,
+                              lastInteractionElapsed: Long): Long {
+        val deadline = backgroundDeadlineElapsed(
+            seconds, backgroundedAtElapsed, externalJumpActiveAtElapsed)
+        if (deadline != null) {
+            return (deadline - nowElapsed).coerceAtLeast(0) +
+                DEADLINE_TIMEOUT_BUFFER_MS
+        }
+        val next = nextCheckDelayMs(seconds, nowElapsed,
+            backgroundedAtElapsed, externalJumpActiveAtElapsed,
+            lastInteractionElapsed, notificationWouldShow = true)
+            ?: WATCHDOG_MS
+        return next + NOTIFICATION_TIMEOUT_BUFFER_MS
+    }
 }
 
 /** 分类排序纯逻辑（可单测）：与相邻「可见」分类换位 */

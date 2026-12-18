@@ -26,8 +26,10 @@ class MixiaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         runCatching { VaultStore.cleanupTempFiles(this) }
-        // 进程刚启动必未解锁：清掉进程被杀时残留的锁定通知
+        // 进程刚启动必未解锁：清掉进程被杀时残留的锁定通知与
+        // 自动锁闹钟（闹钟拉起进程时同样走这里清残留）
         runCatching { LockNotification.cancel(this) }
+        runCatching { AutoLockGuard.cancel(this) }
         runCatching { ClipboardGuard.checkExpired(this, verifiedForeground = true) }
         // 息屏锁注册在 Application 层：Activity 销毁后依然有效，
         // 不再出现「销毁后息屏不锁、回来直接进主页」
@@ -51,6 +53,9 @@ class MixiaApp : Application() {
                                        i: android.content.Intent?) {
                     runCatching { ReminderScheduler.rescheduleAll(this@MixiaApp) }
                     runCatching { ClipboardGuard.reschedule(this@MixiaApp) }
+                    // 自动锁闹钟是墙钟触发：改系统时间后按单调
+                    // 时钟剩余时长重排，截止不被改时间拖延/提前
+                    runCatching { AutoLockGuard.schedule(this@MixiaApp) }
                 }
             }, android.content.IntentFilter().apply {
                 addAction(android.content.Intent.ACTION_TIMEZONE_CHANGED)
@@ -447,7 +452,10 @@ object Session {
         WebDavAuto.cancelPending()
         if (ctx != null) {
             runCatching { ClipboardGuard.clearIfOurs(ctx, verifiedForeground) }
+            // 锁定即撤通知+撤后台自动锁闹钟：手动/息屏/通知按钮/
+            // 前台闲置/后台到点/重置全部走这里，状态必然一致
             runCatching { LockNotification.cancel(ctx) }
+            runCatching { AutoLockGuard.cancel(ctx) }
         }
     }
 }

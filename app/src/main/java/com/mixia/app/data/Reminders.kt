@@ -265,8 +265,14 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 ReminderScheduler.rescheduleAll(ctx)
                 ClipboardGuard.reschedule(ctx)
-                // 进程重启后会话必未解锁，残留锁定通知清掉
-                if (!Session.unlocked) LockNotification.cancel(ctx)
+                // 开机/升级后进程必未解锁：残留锁定通知与自动锁
+                // 闹钟清掉；系统时间变化时进程可能还活着解锁中，
+                // 按新墙钟重排截止闹钟，不让改时间拖延/提前锁定
+                if (Session.unlocked) AutoLockGuard.schedule(ctx)
+                else {
+                    LockNotification.cancel(ctx)
+                    AutoLockGuard.cancel(ctx)
+                }
             }
         }
     }
@@ -300,11 +306,21 @@ object LockNotification {
         return ch.importance != NotificationManager.IMPORTANCE_NONE
     }
 
-    /** 解锁后调用；返回是否真的发出了通知（开关/权限/渠道任一关都返回 false） */
+    /** 通知此刻是否真的会显示（开关/权限/渠道全开） */
+    fun wouldShow(ctx: Context): Boolean =
+        with(Prefs) { ctx.lockNotificationEnabled } &&
+            hasPermission(ctx) && channelEnabled(ctx)
+
+    /**
+     * 解锁后调用；返回是否真的发出了通知（开关/权限/渠道任一关
+     * 都返回 false）。已锁定绝不重发（防锁定竞态下旧调用把
+     * 「已解锁」通知又挂回去）。通知带超时：后台与自动锁截止
+     * 对齐，前台/永不档覆盖到下一次看门狗复查，进程被杀后
+     * 系统到时自动撤，不无限残留（v1.0.1 用户实测）。
+     */
     fun show(ctx: Context): Boolean {
-        if (!with(Prefs) { ctx.lockNotificationEnabled }) return false
-        if (!hasPermission(ctx)) return false
-        if (!channelEnabled(ctx)) return false
+        if (!Session.unlocked) return false
+        if (!wouldShow(ctx)) return false
         return runCatching {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE)
                 as NotificationManager
@@ -353,6 +369,12 @@ object LockNotification {
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicVersion)
                 .setOngoing(true)
+                .setTimeoutAfter(AutoLockPolicy.notificationTimeoutMs(
+                    with(Prefs) { ctx.autoLockSeconds },
+                    android.os.SystemClock.elapsedRealtime(),
+                    Session.backgroundedAtElapsed,
+                    Session.externalJumpActiveAt,
+                    Session.lastInteractionElapsed))
                 .setDeleteIntent(dismissed)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
@@ -410,10 +432,129 @@ object MixiaIcon {
     }
 }
 
-/** 锁定通知被划掉后：仍解锁且开关开着就重发 */
+/** 锁定通知被划掉后：仍解锁且开关开着就重发（超时按当前状态重新对齐） */
 class LockDismissReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (Session.unlocked) LockNotification.show(ctx)
+        if (Session.unlocked) {
+            LockNotification.show(ctx)
+            AutoLockGuard.schedule(ctx)
+        }
+    }
+}
+
+/**
+ * 后台自动锁闹钟 + 锁定通知看门狗（v1.0.1）。
+ *
+ * 旧实现只在回前台时判定后台超时：切后台超过档位后回来之前
+ * 会话其实还没锁，通知一直「保险箱已解锁」，进程被杀通知还
+ * 残留。现在切后台就按截止时刻（档位与外部跳转豁免取晚者）
+ * 排闹钟，到点在后台真正 Session.lock 并撤通知，不等回前台；
+ * 永不档/前台没有截止时刻，排 10 分钟看门狗续通知超时，
+ * 仍解锁重发、已锁撤掉。单闹钟、单 PendingIntent，重排即
+ * 替换旧的；触发时用纯逻辑复核当前状态，迟到闹钟绝不锁
+ * 正在用的前台会话。精确闹钟未授权时降级 setAndAllowWhileIdle
+ * （与 ClipboardGuard 同口径，Doze 下尽量准时，可能被系统
+ * 配额拖延；回前台判定与通知超时仍兜底），不崩。
+ */
+object AutoLockGuard {
+    private const val ACTION = "com.mixia.app.AUTO_LOCK_CHECK"
+    private const val REQUEST = 4003
+
+    private fun pendingIntent(ctx: Context): PendingIntent =
+        PendingIntent.getBroadcast(ctx, REQUEST,
+            Intent(ctx, AutoLockReceiver::class.java).setAction(ACTION),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    /**
+     * 按当前会话状态排下一次复查：解锁/切后台/回前台/改档位/
+     * 开关通知/系统时间变化后调用。已锁定则撤闹钟+撤通知，
+     * 保证任何路径下通知与会话状态一致。
+     */
+    fun schedule(ctx: Context) {
+        val app = ctx.applicationContext
+        if (!Session.unlocked) {
+            cancel(app)
+            LockNotification.cancel(app)
+            return
+        }
+        val delay = AutoLockPolicy.nextCheckDelayMs(
+            with(Prefs) { app.autoLockSeconds },
+            android.os.SystemClock.elapsedRealtime(),
+            Session.backgroundedAtElapsed,
+            Session.externalJumpActiveAt,
+            Session.lastInteractionElapsed,
+            LockNotification.wouldShow(app))
+        if (delay == null) {
+            cancel(app)
+            return
+        }
+        val am = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val triggerAt = System.currentTimeMillis() + delay
+        val pi = pendingIntent(app)
+        runCatching {
+            if (ReminderScheduler.canExactAlarm(app)) {
+                am.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            } else {
+                am.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            }
+        }.onFailure {
+            runCatching {
+                am.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            }
+        }
+    }
+
+    fun cancel(ctx: Context) {
+        runCatching {
+            val am = ctx.getSystemService(Context.ALARM_SERVICE)
+                as AlarmManager
+            val pi = PendingIntent.getBroadcast(ctx, REQUEST,
+                Intent(ctx, AutoLockReceiver::class.java).setAction(ACTION),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+            if (pi != null) { am.cancel(pi); pi.cancel() }
+        }
+    }
+}
+
+class AutoLockReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (!Session.unlocked) {
+            // 进程被杀后闹钟拉起新进程 / 已手动锁定：只撤残留
+            LockNotification.cancel(ctx)
+            AutoLockGuard.cancel(ctx)
+            return
+        }
+        val seconds = with(Prefs) { ctx.autoLockSeconds }
+        val due = AutoLockPolicy.shouldLockAtAlarm(
+            seconds, android.os.SystemClock.elapsedRealtime(),
+            Session.backgroundedAtElapsed,
+            Session.externalJumpActiveAt,
+            Session.foreground,
+            Session.skipNextForegroundLockCheck)
+        when {
+            due -> {
+                // 后台到点真锁定：清密钥明文、撤通知、UI 回解锁页
+                Session.lock(ctx)
+                LockNotification.cancel(ctx)
+                LockBus.listener?.invoke()
+            }
+            // 前台闲置备份：UI 的 5 秒闲置检查通常先锁，这里
+            // 兜底 Activity 异常时放桌上开着不动也锁
+            Session.backgroundedAtElapsed == 0L &&
+                Session.checkForegroundIdle(ctx) -> {
+                LockNotification.cancel(ctx)
+                LockBus.listener?.invoke()
+            }
+            else -> {
+                // 未到期（永不档看门狗/改了档位/迟到闹钟撞上
+                // 回前台）：仍解锁就重发通知续超时并重排下一次
+                LockNotification.show(ctx)
+                AutoLockGuard.schedule(ctx)
+            }
+        }
     }
 }
 

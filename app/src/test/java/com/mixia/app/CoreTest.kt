@@ -514,6 +514,98 @@ class CoreTest {
             externalJumpElapsedMs = null))
     }
 
+    @Test fun backgroundDeadlineAndAlarmLock() {
+        val bg = 1_000_000L
+        // 定时档：截止 = 切后台 + 档位；未切后台/永不档无截止
+        assertEquals(bg + 300_000L, AutoLockPolicy
+            .backgroundDeadlineElapsed(300, bg, 0))
+        assertEquals(null, AutoLockPolicy
+            .backgroundDeadlineElapsed(300, 0, 0))
+        assertEquals(null, AutoLockPolicy
+            .backgroundDeadlineElapsed(0, bg, 0))
+        // 立即档无外部跳转：切后台即截止
+        assertEquals(bg, AutoLockPolicy
+            .backgroundDeadlineElapsed(-1, bg, 0))
+        // 外部跳转豁免取大：30 秒档豁免 2 分钟，截止按豁免；
+        // 15 分钟档豁免与档位一致，不提前
+        assertEquals(bg + 120_000L, AutoLockPolicy
+            .backgroundDeadlineElapsed(30, bg, bg))
+        assertEquals(bg + 900_000L, AutoLockPolicy
+            .backgroundDeadlineElapsed(900, bg, bg))
+        // 立即档外部跳转：2 分钟豁免结束才截止
+        assertEquals(bg + 120_000L, AutoLockPolicy
+            .backgroundDeadlineElapsed(-1, bg, bg))
+        // 闹钟判定：到点锁、未到不锁、永不不锁
+        assertTrue(AutoLockPolicy.shouldLockAtAlarm(
+            300, bg + 300_000L, bg, 0, foreground = false,
+            skipLockCheck = false))
+        assertFalse(AutoLockPolicy.shouldLockAtAlarm(
+            300, bg + 299_999L, bg, 0, foreground = false,
+            skipLockCheck = false))
+        assertFalse(AutoLockPolicy.shouldLockAtAlarm(
+            0, bg + 999_999_999L, bg, 0, foreground = false,
+            skipLockCheck = false))
+        // 豁免窗口内闹钟（旧闹钟/改档位）不锁，豁免结束锁
+        assertFalse(AutoLockPolicy.shouldLockAtAlarm(
+            30, bg + 60_000L, bg, bg, foreground = false,
+            skipLockCheck = false))
+        assertTrue(AutoLockPolicy.shouldLockAtAlarm(
+            30, bg + 120_000L, bg, bg, foreground = false,
+            skipLockCheck = false))
+        // 迟到闹钟撞上回前台：绝不锁正在用的会话
+        assertFalse(AutoLockPolicy.shouldLockAtAlarm(
+            30, bg + 999_999L, 0, 0, foreground = true,
+            skipLockCheck = false))
+        assertFalse(AutoLockPolicy.shouldLockAtAlarm(
+            30, bg + 999_999L, bg, 0, foreground = true,
+            skipLockCheck = false))
+        // 配置变化重建窗口不锁
+        assertFalse(AutoLockPolicy.shouldLockAtAlarm(
+            -1, bg, bg, 0, foreground = false, skipLockCheck = true))
+    }
+
+    @Test fun watchdogAndNotificationTimeout() {
+        val bg = 1_000_000L
+        // 后台有截止：下一次复查就是截止时刻（已过期立刻触发），
+        // 与通知开关无关（锁定不依赖通知）
+        assertEquals(300_000L, AutoLockPolicy.nextCheckDelayMs(
+            300, bg, bg, 0, bg, notificationWouldShow = false))
+        assertEquals(0L, AutoLockPolicy.nextCheckDelayMs(
+            300, bg + 400_000L, bg, 0, bg,
+            notificationWouldShow = true))
+        // 永不档后台：通知会显示才排看门狗，关了不排省电
+        assertEquals(AutoLockPolicy.WATCHDOG_MS,
+            AutoLockPolicy.nextCheckDelayMs(
+                0, bg, bg, 0, bg, notificationWouldShow = true))
+        assertEquals(null, AutoLockPolicy.nextCheckDelayMs(
+            0, bg, bg, 0, bg, notificationWouldShow = false))
+        // 前台：闲置上限与看门狗取小（立即/30秒档 1 分钟，
+        // 15 分钟档封顶看门狗 10 分钟，永不档看门狗）
+        assertEquals(60_000L, AutoLockPolicy.nextCheckDelayMs(
+            -1, bg, 0, 0, bg, notificationWouldShow = true))
+        assertEquals(60_000L, AutoLockPolicy.nextCheckDelayMs(
+            30, bg, 0, 0, bg, notificationWouldShow = true))
+        assertEquals(AutoLockPolicy.WATCHDOG_MS,
+            AutoLockPolicy.nextCheckDelayMs(
+                900, bg, 0, 0, bg, notificationWouldShow = true))
+        assertEquals(AutoLockPolicy.WATCHDOG_MS,
+            AutoLockPolicy.nextCheckDelayMs(
+                0, bg, 0, 0, bg, notificationWouldShow = true))
+        // 前台通知关：不排看门狗
+        assertEquals(null, AutoLockPolicy.nextCheckDelayMs(
+            300, bg, 0, 0, bg, notificationWouldShow = false))
+        // 通知超时：后台与截止对齐 +30 秒；永不档看门狗+5 分钟，
+        // 进程被杀残留有上限、绝不无限挂着
+        assertEquals(330_000L, AutoLockPolicy.notificationTimeoutMs(
+            300, bg, bg, 0, bg))
+        assertEquals(150_000L, AutoLockPolicy.notificationTimeoutMs(
+            30, bg, bg, bg, bg)) // 外部跳转豁免 2 分钟 +30 秒
+        assertEquals(AutoLockPolicy.WATCHDOG_MS + 300_000L,
+            AutoLockPolicy.notificationTimeoutMs(0, bg, bg, 0, bg))
+        assertEquals(360_000L, AutoLockPolicy.notificationTimeoutMs(
+            -1, bg, 0, 0, bg)) // 前台立即档：1 分钟复查 +5 分钟
+    }
+
     @Test fun categoryOrderMoveVisibleNeighbor() {
         val a = Category(id = "a", name = "A")
         val b = Category(id = "b", name = "B")
