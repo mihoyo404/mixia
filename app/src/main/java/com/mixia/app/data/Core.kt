@@ -2404,6 +2404,108 @@ fun sortRecords(records: List<VaultRecord>, sort: RecordSort,
     }
 
 /**
+ * 搜索相关度分档（越小越靠前）：标题完全命中 < 标题前缀命中 <
+ * 标题包含/拼音首字母命中 < 分类名（或其拼音首字母）命中 <
+ * 字段命中（自定义标签、非保密字段值；「含保密字段」开时含保密值）。
+ * 保密字段值默认不参与分档，与搜索索引同口径，旁观者无法靠
+ * 排序位置逐字试探保密内容。多关键词时逐词分档，取最差一档
+ * 为整条档位（每个词都得命中才进结果，最弱一环决定相关度），
+ * 同档再比各词档位之和。
+ */
+object SearchRelevance {
+    const val TIER_TITLE_EXACT = 0
+    const val TIER_TITLE_PREFIX = 1
+    const val TIER_TITLE_CONTAINS = 2
+    const val TIER_CATEGORY = 3
+    const val TIER_FIELD = 4
+    const val TIER_NONE = 5
+
+    /** 名称本身的分档（分类搜索共用）：完全/前缀/包含或拼音首字母 */
+    fun nameTier(name: String, pinyinInitials: String, token: String): Int {
+        val n = name.trim().lowercase()
+        val t = token.trim().lowercase()
+        if (t.isEmpty()) return TIER_NONE
+        return when {
+            n == t -> TIER_TITLE_EXACT
+            n.startsWith(t) -> TIER_TITLE_PREFIX
+            n.contains(t) || pinyinInitials.lowercase().contains(t) ->
+                TIER_TITLE_CONTAINS
+            else -> TIER_NONE
+        }
+    }
+
+    private fun tokenTier(rec: VaultRecord, categoryName: String,
+                          titlePinyin: String, categoryPinyin: String,
+                          token: String,
+                          includeSecretValues: Boolean): Int {
+        val titleTier = nameTier(rec.title, titlePinyin, token)
+        if (titleTier != TIER_NONE) return titleTier
+        val t = token.trim().lowercase()
+        if (categoryName.lowercase().contains(t) ||
+            categoryPinyin.lowercase().contains(t)) return TIER_CATEGORY
+        val fieldHit = rec.fields.any { f ->
+            // 与搜索索引同口径：默认标签不算命中，只认自定义标签
+            (f.label.isNotBlank() &&
+                f.label != FieldTypes.defaultLabel(f.type) &&
+                f.label.lowercase().contains(t)) ||
+                ((includeSecretValues || !rec.isSecretField(f)) &&
+                    f.value.lowercase().contains(t))
+        }
+        return if (fieldHit) TIER_FIELD else TIER_NONE
+    }
+
+    /** 整条记录对搜索词的档位；空白搜索返回 TIER_NONE（不参与排序） */
+    fun tier(rec: VaultRecord, query: String, categoryName: String = "",
+             titlePinyin: String = "", categoryPinyin: String = "",
+             includeSecretValues: Boolean = false): Int {
+        val tokens = query.trim().lowercase()
+            .split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return TIER_NONE
+        return tokens.maxOf {
+            tokenTier(rec, categoryName, titlePinyin, categoryPinyin,
+                it, includeSecretValues)
+        }
+    }
+
+    private fun tierSum(rec: VaultRecord, query: String,
+                        categoryName: String, titlePinyin: String,
+                        categoryPinyin: String,
+                        includeSecretValues: Boolean): Int =
+        query.trim().lowercase().split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .sumOf {
+                tokenTier(rec, categoryName, titlePinyin, categoryPinyin,
+                    it, includeSecretValues)
+            }
+
+    /**
+     * 搜索结果排序：先按用户所选排序，再按相关度档位稳定重排，
+     * 同档保持用户排序；不搜索时与 [sortRecords] 完全一致。
+     * 收藏没有置顶规则（只是筛选分区），搜索时不额外叠加。
+     */
+    fun sortResults(records: List<VaultRecord>, query: String,
+                    sort: RecordSort,
+                    nameKey: (VaultRecord) -> String =
+                        { it.title.lowercase() },
+                    categoryName: (VaultRecord) -> String = { "" },
+                    titlePinyin: (VaultRecord) -> String = { "" },
+                    categoryPinyin: (VaultRecord) -> String = { "" },
+                    includeSecretValues: Boolean = false
+    ): List<VaultRecord> {
+        val byUserSort = sortRecords(records, sort, nameKey)
+        if (query.isBlank()) return byUserSort
+        return byUserSort.sortedWith(
+            compareBy<VaultRecord> {
+                tier(it, query, categoryName(it), titlePinyin(it),
+                    categoryPinyin(it), includeSecretValues)
+            }.thenBy {
+                tierSum(it, query, categoryName(it), titlePinyin(it),
+                    categoryPinyin(it), includeSecretValues)
+            })
+    }
+}
+
+/**
  * 原子写 + 上一版 .bak + 加密快照轮换。
  * 写流程：写临时文件并 fsync -> 现文件复制为 .bak -> 临时文件 rename 替换现文件，
  * 任一步崩溃都不会把主文件写坏一半。

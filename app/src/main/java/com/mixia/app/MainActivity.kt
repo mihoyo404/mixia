@@ -3353,7 +3353,15 @@ fun VaultPage(data: VaultData, version: Int = 0, filter: String?,
             val index = searchIndex[rec.id] ?: return@filter false
             q.split(Regex("\\s+")).all { index.contains(it) }
         }
-        sortRecords(searched, sort) { pinyinInitials(it.title) + it.title.lowercase() }
+        // 搜索时按相关度分档（标题完全/前缀 > 标题包含/拼音 >
+        // 分类 > 字段），同档保持用户排序；不搜索完全不变
+        SearchRelevance.sortResults(searched, debouncedQuery, sort,
+            nameKey = { pinyinInitials(it.title) + it.title.lowercase() },
+            categoryName = { data.categoryName(it.categoryId) },
+            titlePinyin = { pinyinInitials(it.title) },
+            categoryPinyin = {
+                pinyinInitials(data.categoryName(it.categoryId)) },
+            includeSecretValues = includeSecret)
     }
     // 名称排序 + 全部 + 未搜索时按首字母/拼音首字母分组
     val grouped = remember(filtered, filter, debouncedQuery, sort) {
@@ -9792,6 +9800,10 @@ fun CategorySettingsPage(data: VaultData, save: () -> Unit, onBack: () -> Unit) 
         else data.categories.filter {
             it.name.contains(query.trim(), ignoreCase = true) ||
                 pinyinInitials(it.name).contains(query.trim().lowercase())
+            // 与密码库搜索同口径：完全/前缀 > 包含/拼音首字母，
+            // 同档保持用户自定义分类顺序（稳定排序）
+        }.sortedBy {
+            SearchRelevance.nameTier(it.name, pinyinInitials(it.name), query)
         }
     // 与密码库同病同治：键盘弹起收副标题/新建按钮/说明，搜索框吸顶，
     // 分类结果占满键盘上方（检测见 rememberKeyboardVisible）

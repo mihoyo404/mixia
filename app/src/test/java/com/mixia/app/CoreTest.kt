@@ -4,6 +4,7 @@ import com.mixia.app.data.Crypto
 import com.mixia.app.data.Csv
 import com.mixia.app.data.Category
 import com.mixia.app.data.sortRecords
+import com.mixia.app.data.SearchRelevance
 import com.mixia.app.data.UnlockBackoff
 import com.mixia.app.data.AutoLockPolicy
 import com.mixia.app.data.CategoryOrder
@@ -451,6 +452,79 @@ class CoreTest {
         assertEquals(listOf(b, c, a), sortRecords(list, RecordSort.CREATED))
         // 过期：有过期的在前且早到期优先，无过期最后
         assertEquals(listOf(c, b, a), sortRecords(list, RecordSort.EXPIRY))
+    }
+
+    @Test fun searchRelevanceTiers() {
+        fun rec(title: String, user: String = "", cat: String = "") =
+            VaultRecord(title = title, categoryId = cat,
+                fields = mutableListOf(
+                    FieldItem.of(FieldTypes.USERNAME, "账号", user)))
+        val exact = rec("微信")
+        val prefix = rec("微信支付")
+        val contains = rec("我的微信号")
+        val pinyin = rec("微聊", user = "x")
+        val category = rec("银行卡", cat = "微信相关")
+        val field = rec("支付宝", user = "weixin_du")
+        // 完全 > 前缀 > 包含/拼音首字母 > 分类 > 字段
+        assertEquals(SearchRelevance.TIER_TITLE_EXACT,
+            SearchRelevance.tier(exact, "微信", titlePinyin = "wx"))
+        assertEquals(SearchRelevance.TIER_TITLE_PREFIX,
+            SearchRelevance.tier(prefix, "微信", titlePinyin = "wxzf"))
+        assertEquals(SearchRelevance.TIER_TITLE_CONTAINS,
+            SearchRelevance.tier(contains, "微信", titlePinyin = "wdwxh"))
+        assertEquals(SearchRelevance.TIER_TITLE_CONTAINS,
+            SearchRelevance.tier(pinyin, "wl", titlePinyin = "wl"))
+        assertEquals(SearchRelevance.TIER_CATEGORY,
+            SearchRelevance.tier(category, "微信",
+                categoryName = "微信相关", categoryPinyin = "wxxg"))
+        assertEquals(SearchRelevance.TIER_FIELD,
+            SearchRelevance.tier(field, "weixin"))
+        // 大小写与首尾空白与现有搜索一致
+        assertEquals(SearchRelevance.TIER_TITLE_EXACT,
+            SearchRelevance.tier(rec("GitHub"), "  github "))
+        assertEquals(SearchRelevance.TIER_TITLE_PREFIX,
+            SearchRelevance.tier(rec("GitHub小号"), "GIT"))
+        // 多关键词取最差一档
+        assertEquals(SearchRelevance.TIER_FIELD,
+            SearchRelevance.tier(rec("微信", user = "du"), "微信 du"))
+    }
+
+    @Test fun searchRelevanceSortKeepsUserSortWithinTier() {
+        // 同为标题包含档：最近使用的在前（用户排序），
+        // 但标题完全命中的排到最前，哪怕最近没用过
+        val containsRecent = VaultRecord(title = "我的微信",
+            createdAt = 100, lastUsedAt = 9000)
+        val containsOld = VaultRecord(title = "旧微信",
+            createdAt = 100, lastUsedAt = 1000)
+        val exactUnused = VaultRecord(title = "微信",
+            createdAt = 100, lastUsedAt = 0)
+        val list = listOf(containsOld, exactUnused, containsRecent)
+        assertEquals(listOf(exactUnused, containsRecent, containsOld),
+            SearchRelevance.sortResults(list, "微信", RecordSort.RECENT))
+        // 不搜索时与用户排序完全一致
+        assertEquals(sortRecords(list, RecordSort.RECENT),
+            SearchRelevance.sortResults(list, "  ", RecordSort.RECENT))
+        assertEquals(sortRecords(list, RecordSort.NAME),
+            SearchRelevance.sortResults(list, "", RecordSort.NAME))
+    }
+
+    @Test fun searchRelevanceIgnoresSecretValuesByDefault() {
+        // 保密值与搜索词相同也不能把档位抬高（防靠排序试探）
+        val secretHit = VaultRecord(title = "银行",
+            fields = mutableListOf(
+                FieldItem.of(FieldTypes.USERNAME, "账号", "du"),
+                FieldItem.of(FieldTypes.PASSWORD, "密码", "du")))
+        assertEquals(SearchRelevance.TIER_FIELD,
+            SearchRelevance.tier(secretHit, "du"))
+        val onlySecret = VaultRecord(title = "银行",
+            fields = mutableListOf(
+                FieldItem.of(FieldTypes.PASSWORD, "密码", "hunter2")))
+        assertEquals(SearchRelevance.TIER_NONE,
+            SearchRelevance.tier(onlySecret, "hunter2"))
+        // 含保密搜索打开后才按字段档计
+        assertEquals(SearchRelevance.TIER_FIELD,
+            SearchRelevance.tier(onlySecret, "hunter2",
+                includeSecretValues = true))
     }
 
     @Test fun autoLockSevenTiersSeconds() {

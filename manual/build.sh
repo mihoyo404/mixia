@@ -111,7 +111,7 @@ sed 's|<manifest |<manifest package="com.mixia.app" |' \
   --custom-package com.mixia.app \
   --java "$WORK/gen" --extra-packages "$PKGS" \
   --min-sdk-version 26 --target-sdk-version 35 \
-  --version-code 2 --version-name 1.0.1 \
+  --version-code 3 --version-name 1.0.2 \
   --auto-add-overlay "${FLATS[@]}"
 
 # 3) 编译 R.java
@@ -176,8 +176,8 @@ if [ ! -f "$KS" ]; then
     -dname "CN=Mixia Dev, O=Du, C=CN"
 fi
 "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
-  --out "$ROOT/manual/mixia-v1.0.1-$ABI_LABEL.apk" "$WORK/aligned.apk"
-"$BT/apksigner" verify --verbose "$ROOT/manual/mixia-v1.0.1-$ABI_LABEL.apk"
-echo "APK: $ROOT/manual/mixia-v1.0.1-$ABI_LABEL.apk"
-ls -lh "$ROOT/manual/mixia-v1.0.1-$ABI_LABEL.apk"
-sha256sum "$ROOT/manual/mixia-v1.0.1-$ABI_LABEL.apk"
+  --out "$ROOT/manual/mixia-v1.0.2-$ABI_LABEL.apk" "$WORK/aligned.apk"
+"$BT/apksigner" verify --verbose "$ROOT/manual/mixia-v1.0.2-$ABI_LABEL.apk"
+echo "APK: $ROOT/manual/mixia-v1.0.2-$ABI_LABEL.apk"
+ls -lh "$ROOT/manual/mixia-v1.0.2-$ABI_LABEL.apk"
+sha256sum "$ROOT/manual/mixia-v1.0.2-$ABI_LABEL.apk"
